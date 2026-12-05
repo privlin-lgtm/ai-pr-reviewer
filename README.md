@@ -187,4 +187,4 @@ npm run build
 
 ## Licence
 
-All rights reserved, with one exception: you may clone, build, run and test this code to evaluate the work, for example in a hiring or vendor assessment. See [LICENSE](LICENSE) for the exact terms.
+All rights reserved, with one exception: you may read, clone, build and run this code to evaluate the work, in a non-production environment with test data only. Provided as is, without warranty. See [LICENSE](LICENSE) for the exact terms.
