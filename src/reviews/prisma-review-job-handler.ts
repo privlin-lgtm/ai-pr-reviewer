@@ -12,6 +12,7 @@ import type {
 } from "../github/types.js";
 import { PullRequestRiskScorer } from "../risk/pull-request-risk-scorer.js";
 import type { ClaimedReviewJob, ReviewJobHandler } from "./review-job-worker.js";
+import { buildChangeGroupsSection } from "./change-groups.js";
 import {
   publicationMarker,
   type ReviewPublicationPayload,
@@ -266,7 +267,7 @@ export class PrismaReviewJobHandler implements ReviewJobHandler {
     } = input;
     const idempotencyKey = `review:${persisted.review.id}:github-review:v1`;
     const payload: ReviewPublicationPayload = {
-      body: buildReviewBody(result, riskScore),
+      body: buildReviewBody(result, riskScore, files),
       comments: candidates.map((candidate) => candidate.comment),
       commitSha: metadata.headSha,
       event: "COMMENT",
@@ -526,7 +527,11 @@ function changedLinesForFile(file: ChangedFile): Record<"LEFT" | "RIGHT", Set<nu
   return lines;
 }
 
-function buildReviewBody(result: AIReviewResult, riskScore: number): string {
+function buildReviewBody(
+  result: AIReviewResult,
+  riskScore: number,
+  files: ChangedFile[],
+): string {
   return [
     `## AI review`,
     "",
@@ -535,6 +540,8 @@ function buildReviewBody(result: AIReviewResult, riskScore: number): string {
     toGitHubMarkdown(result.summary),
     "",
     `${result.findings.length} finding(s) analyzed; inline comments include only high-confidence findings on changed lines.`,
+    "",
+    buildChangeGroupsSection(files.map((file) => file.path)),
   ].join("\n");
 }
 
