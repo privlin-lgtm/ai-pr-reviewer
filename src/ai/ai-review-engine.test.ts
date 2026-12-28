@@ -6,7 +6,7 @@ import {
   DiffTooLargeError,
   InvalidAIReviewInputError,
   InvalidAIReviewResponseError,
-  OpenAIReviewRequestError,
+  AIReviewRequestError,
 } from "./errors.js";
 import {
   AIReviewFindingSchema,
@@ -77,11 +77,11 @@ test("returns Zod-validated findings that map to Prisma Finding fields", async (
 
   const result = await engine.analyzeDiff(request);
   assert.equal(result.findings.length, 1);
-  assert.deepEqual(toPrismaFindingDraft(result.findings[0]!), {
+  assert.deepEqual(toPrismaFindingDraft(result.findings[0]!, "anthropic"), {
     category: "SECURITY",
     confidence: 0.92,
     endLine: 1,
-    evidence: { source: "openai" },
+    evidence: { source: "anthropic" },
     path: "src/example.ts",
     rationale: "Enabling this branch bypasses authorization.",
     severity: "HIGH",
@@ -93,7 +93,7 @@ test("returns Zod-validated findings that map to Prisma Finding fields", async (
   });
 });
 
-test("retries transient OpenAI failures with bounded injected delays", async () => {
+test("retries transient model failures with bounded injected delays", async () => {
   const model = new StubReviewModel([{ status: 429 }, validResponse]);
   const delays: number[] = [];
   const engine = new AIReviewEngine(model, {
@@ -212,7 +212,7 @@ test("rejects invalid structured responses and bounds diff input", async () => {
     retryOptions: { delay: async () => undefined },
   });
 
-  await assert.rejects(failedEngine.analyzeDiff(request), OpenAIReviewRequestError);
+  await assert.rejects(failedEngine.analyzeDiff(request), AIReviewRequestError);
 });
 
 test("reviews an oversized diff in parts instead of refusing it", async () => {

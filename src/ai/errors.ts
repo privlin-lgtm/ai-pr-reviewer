@@ -33,9 +33,9 @@ export class InvalidAIReviewResponseError extends AIReviewEngineError {
   }
 }
 
-export class OpenAIReviewRequestError extends AIReviewEngineError {
+export class AIReviewRequestError extends AIReviewEngineError {
   constructor(options?: ErrorOptions) {
-    super("OpenAI review request failed after bounded retries.", options);
-    this.name = "OpenAIReviewRequestError";
+    super("AI review request failed after bounded retries.", options);
+    this.name = "AIReviewRequestError";
   }
 }

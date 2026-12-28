@@ -117,7 +117,7 @@ function createHandler(
       prisma as never,
       pullRequests,
       reviewEngine as never,
-      { modelName: "test-model" },
+      { modelName: "test-model", provider: "anthropic" },
     ),
     prisma,
     pullRequests,

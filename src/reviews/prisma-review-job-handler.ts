@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import type { AIReviewEngine } from "../ai/ai-review-engine.js";
+import type { AIReviewProvider } from "../ai/config.js";
 import type { AIReviewFinding, AIReviewResult } from "../ai/types.js";
 import type {
   ChangedFile,
@@ -24,6 +25,7 @@ const PROMPT_VERSION = "review-v1";
 export interface PrismaReviewJobHandlerOptions {
   commentConfidence?: number;
   modelName: string;
+  provider: AIReviewProvider;
 }
 
 export class PrismaReviewJobHandler implements ReviewJobHandler {
@@ -283,7 +285,7 @@ export class PrismaReviewJobHandler implements ReviewJobHandler {
               category: finding.category,
               confidence: finding.confidence,
               endLine: finding.endLine,
-              evidence: toFindingEvidence(finding, result),
+              evidence: toFindingEvidence(finding, result, this.options.provider),
               fingerprint: findingFingerprint(finding),
               path: finding.path,
               rationale: finding.rationale,
@@ -297,7 +299,7 @@ export class PrismaReviewJobHandler implements ReviewJobHandler {
             },
             update: {
               confidence: finding.confidence,
-              evidence: toFindingEvidence(finding, result),
+              evidence: toFindingEvidence(finding, result, this.options.provider),
               rationale: finding.rationale,
               suggestedFix: finding.recommendation,
               title: finding.title,
@@ -487,13 +489,17 @@ function toPublicationCandidates(
   });
 }
 
-function toFindingEvidence(finding: AIReviewFinding, result: AIReviewResult): Prisma.InputJsonValue {
+function toFindingEvidence(
+  finding: AIReviewFinding,
+  result: AIReviewResult,
+  provider: AIReviewProvider,
+): Prisma.InputJsonValue {
   const references = finding.standardViolation?.references ?? [];
   const sources = result.sourceProvenance?.filter((source) =>
     references.includes(source.reference),
   ) ?? [];
   return {
-    source: "openai",
+    source: provider,
     ...(finding.standardViolation === null
       ? {}
       : { standardViolation: finding.standardViolation }),

@@ -57,9 +57,17 @@ DATABASE_URL=
 GITHUB_APP_ID=
 GITHUB_APP_PRIVATE_KEY=
 GITHUB_WEBHOOK_SECRET=
+
+# AI reviews: Claude by default
+ANTHROPIC_API_KEY=
+ANTHROPIC_REVIEW_MODEL=claude-sonnet-5-6
+AI_REVIEW_PROVIDER=anthropic   # set to "openai" to go back to OPENAI_REVIEW_MODEL
+
+# Embeddings for repository standards (always required by the worker)
 OPENAI_API_KEY=
-OPENAI_REVIEW_MODEL=
-OPENAI_EMBEDDING_MODEL=
+OPENAI_BASE_URL=               # https://openrouter.ai/api/v1 when using OpenRouter
+OPENAI_EMBEDDING_MODEL=        # openai/text-embedding-3-small when using OpenRouter
+OPENAI_REVIEW_MODEL=           # only used when AI_REVIEW_PROVIDER=openai
 RAG_RETRIEVAL_LIMIT=
 
 # Webhook protection (optional defaults shown)
@@ -158,7 +166,7 @@ The flag is honored only when `NODE_ENV=development`; it supplies a typed, deter
 
 ### Public demo deployment
 
-`PUBLIC_DEMO_DEPLOYMENT=true` turns a production build into a read-only public demo. The dashboard serves the same fixed sample with a "Public demo" banner. `proxy.ts` answers every `/api/*` route with 404, so sign-in, the webhook, repository settings and retries are all off. The deployment needs no database, GitHub App or OpenAI key, and none should be set on it. Only the exact value `true` enables it. Without it, a production build never shows demo data.
+`PUBLIC_DEMO_DEPLOYMENT=true` turns a production build into a read-only public demo. The dashboard serves the same fixed sample with a "Public demo" banner. `proxy.ts` answers every `/api/*` route with 404, so sign-in, the webhook, repository settings and retries are all off. The deployment needs no database, GitHub App or model key, and none should be set on it. Only the exact value `true` enables it. Without it, a production build never shows demo data.
 
 To deploy on Vercel: import the repository, keep the detected Next.js settings, add the one environment variable `PUBLIC_DEMO_DEPLOYMENT=true`, and deploy. `npm install` runs `prisma generate`, which needs no database.
 
