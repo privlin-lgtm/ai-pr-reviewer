@@ -1,3 +1,9 @@
+## Project rules
+
+- Never read `.env*` files. They can hold real keys.
+- Never edit an existing file in `prisma/migrations`. Add a new migration instead.
+- A review can be published more than once after a crash, so keep publishing safe to repeat. See "Important delivery limitation" in the README.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know
