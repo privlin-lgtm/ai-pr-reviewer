@@ -1,12 +1,11 @@
+import type { ChangedFile } from "../github/types.js";
+
 export type ChangeGroup = "SOURCE" | "TEST" | "OTHER";
 
-export interface GroupedChanges {
-  OTHER: string[];
-  SOURCE: string[];
-  TEST: string[];
-}
+type ListedFile = Pick<ChangedFile, "path" | "status">;
 
 const MAXIMUM_LISTED_PATHS = 20;
+const MAXIMUM_PATH_CHARACTERS = 200;
 
 const TEST_PATH_PATTERNS: RegExp[] = [
   /(^|\/)(__tests__|__mocks__|tests?|specs?|e2e|cypress|playwright)\//i,
@@ -38,10 +37,12 @@ export function classifyChangedPath(path: string): ChangeGroup {
   return "SOURCE";
 }
 
-export function groupChangedPaths(paths: string[]): GroupedChanges {
-  const groups: GroupedChanges = { OTHER: [], SOURCE: [], TEST: [] };
-  for (const path of paths) {
-    groups[classifyChangedPath(path)].push(path);
+export function groupChangedFiles<File extends { path: string }>(
+  files: File[],
+): Record<ChangeGroup, File[]> {
+  const groups: Record<ChangeGroup, File[]> = { OTHER: [], SOURCE: [], TEST: [] };
+  for (const file of files) {
+    groups[classifyChangedPath(file.path)].push(file);
   }
   return groups;
 }
@@ -49,10 +50,11 @@ export function groupChangedPaths(paths: string[]): GroupedChanges {
 /**
  * Renders the changed files as separate source, test and other lists for the review body.
  * Paths come from GitHub, so they are shown as code spans with backticks and control
- * characters removed, which keeps mentions, links and HTML inert.
+ * characters removed, which keeps mentions, links and HTML inert. Long paths are shortened,
+ * so that crafted file names cannot push the review over GitHub's body size limit.
  */
-export function buildChangeGroupsSection(paths: string[]): string {
-  const groups = groupChangedPaths(paths);
+export function buildChangeGroupsSection(files: ListedFile[]): string {
+  const groups = groupChangedFiles(files);
   const lines = ["### Changed files", ""];
   lines.push(formatGroup("Source", groups.SOURCE));
   lines.push(formatGroup("Tests", groups.TEST));
@@ -60,29 +62,40 @@ export function buildChangeGroupsSection(paths: string[]): string {
     lines.push(formatGroup("Docs, config and other", groups.OTHER));
   }
 
-  lines.push("");
-  if (groups.SOURCE.length > 0 && groups.TEST.length === 0) {
-    lines.push("Source files changed, but no test files changed in this pull request.");
-  } else if (groups.TEST.length > 0) {
-    lines.push(
-      "Test files show what behaviour is expected. This review read them but did not run them, so it does not show that they pass.",
+  const deletedTests = groups.TEST.filter((file) => file.status === "removed").length;
+  const notes: string[] = [];
+  if (deletedTests > 0) {
+    notes.push(`This pull request deletes ${deletedTests} test file(s).`);
+  }
+  if (groups.TEST.length > deletedTests) {
+    notes.push(
+      "Test files show what behaviour is expected. This review did not run them, so it does not show that they pass.",
     );
+  } else if (groups.SOURCE.length > 0) {
+    notes.push("Source files changed, but no test files were added or updated.");
+  }
+  if (notes.length > 0) {
+    lines.push("", notes.join(" "));
   }
 
-  return lines.join("\n").trimEnd();
+  return lines.join("\n");
 }
 
-function formatGroup(label: string, paths: string[]): string {
-  if (paths.length === 0) {
+function formatGroup(label: string, files: ListedFile[]): string {
+  if (files.length === 0) {
     return `- **${label} (0):** none`;
   }
 
-  const listed = paths.slice(0, MAXIMUM_LISTED_PATHS).map(formatPath).join(", ");
-  const more = paths.length - MAXIMUM_LISTED_PATHS;
-  return `- **${label} (${paths.length}):** ${listed}${more > 0 ? ` and ${more} more` : ""}`;
+  const listed = files.slice(0, MAXIMUM_LISTED_PATHS).map(formatFile).join(", ");
+  const more = files.length - MAXIMUM_LISTED_PATHS;
+  return `- **${label} (${files.length}):** ${listed}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
-function formatPath(path: string): string {
-  const cleaned = path.replace(/[\u0000-\u001f\u007f`]/g, "");
-  return `\`${cleaned.length > 0 ? cleaned : "?"}\``;
+function formatFile(file: ListedFile): string {
+  const characters = [...file.path.replace(/[\u0000-\u001f\u007f`]/g, "")];
+  const shown =
+    characters.length <= MAXIMUM_PATH_CHARACTERS
+      ? characters.join("")
+      : `\u2026${characters.slice(1 - MAXIMUM_PATH_CHARACTERS).join("")}`;
+  return `\`${shown || "?"}\`${file.status === "removed" ? " (deleted)" : ""}`;
 }
