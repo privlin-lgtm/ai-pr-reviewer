@@ -30,7 +30,7 @@ Run from the repo root with Node.js 22, the version CI uses.
 | `DASHBOARD_DEMO_MODE=true npm run dev` | Dashboard with sample data, no database | `Ready`, and sample reviews at `http://localhost:3000` |
 
 - Only `npm run test:integration`, `npm run worker` and database migrations need PostgreSQL. The integration tests also need `RUN_PGVECTOR_INTEGRATION=1`, `DATABASE_URL` and migrations applied (`npx prisma migrate deploy`). Without that flag they are skipped, not run.
-- `test:node` in `package.json` lists each test file by name. Add a new Node test file to that list, or it never runs.
+- `npm test` finds new test files by name: `*.vitest.test.ts` runs in Vitest and every other `*.test.ts` under `src` runs as a Node test. It leaves out `*.integration.test.ts`, which `test:integration` in `package.json` lists by name, so add a new integration test to that list. After deleting or renaming a test, delete `dist/`, or the old compiled copy keeps running locally.
 - `npm run worker` calls GitHub and the paid model API. It is not a check.
 - CI (`.github/workflows/ci.yml`) runs every check above except the dev server on each pull request.
 
