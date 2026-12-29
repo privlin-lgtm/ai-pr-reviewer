@@ -61,13 +61,16 @@ GITHUB_WEBHOOK_SECRET=
 # AI reviews: Claude by default
 ANTHROPIC_API_KEY=
 ANTHROPIC_REVIEW_MODEL=claude-sonnet-5-6
-AI_REVIEW_PROVIDER=anthropic   # set to "openai" to go back to OPENAI_REVIEW_MODEL
+# "openai" goes back to OPENAI_REVIEW_MODEL
+AI_REVIEW_PROVIDER=anthropic
 
-# Embeddings for repository standards (always required by the worker)
+# Embeddings for repository standards (the worker always needs this key)
 OPENAI_API_KEY=
-OPENAI_BASE_URL=               # https://openrouter.ai/api/v1 when using OpenRouter
-OPENAI_EMBEDDING_MODEL=        # openai/text-embedding-3-small when using OpenRouter
-OPENAI_REVIEW_MODEL=           # only used when AI_REVIEW_PROVIDER=openai
+# With an OpenRouter key: https://openrouter.ai/api/v1 and openai/text-embedding-3-small
+OPENAI_BASE_URL=
+OPENAI_EMBEDDING_MODEL=
+# Only used when AI_REVIEW_PROVIDER=openai; on OpenRouter: openai/gpt-4.1-mini
+OPENAI_REVIEW_MODEL=
 RAG_RETRIEVAL_LIMIT=
 
 # Webhook protection (optional defaults shown)

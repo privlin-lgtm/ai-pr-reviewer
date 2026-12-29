@@ -118,12 +118,12 @@ The App Router dashboard is served by `npm run dev` and built with `npm run buil
 | Variable | Purpose |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Server-only Claude API key used to write reviews. |
-| `ANTHROPIC_REVIEW_MODEL` | Optional Claude model override; defaults to `claude-sonnet-5-6`. |
+| `ANTHROPIC_REVIEW_MODEL` | Optional Claude model override (Claude 4.6 or later); defaults to `claude-sonnet-5-6`. |
 | `AI_REVIEW_PROVIDER` | `anthropic` (default) or `openai`. Set `openai` to go back to the earlier review model. |
 | `OPENAI_API_KEY` | Server-only key for embeddings, and for reviews when `AI_REVIEW_PROVIDER=openai`. An OpenRouter key works with `OPENAI_BASE_URL`. |
-| `OPENAI_BASE_URL` | Optional; `https://openrouter.ai/api/v1` sends embeddings through OpenRouter. |
-| `OPENAI_REVIEW_MODEL` | Review model when `AI_REVIEW_PROVIDER=openai`; defaults to `gpt-4.1-mini`. |
-| `OPENAI_EMBEDDING_MODEL` | Optional embedding-model override; it must produce the migration's fixed 1536 dimensions. |
+| `OPENAI_BASE_URL` | Optional; `https://openrouter.ai/api/v1` sends every OpenAI call through OpenRouter: embeddings, and reviews when `AI_REVIEW_PROVIDER=openai`. Model names then need the `openai/` prefix. |
+| `OPENAI_REVIEW_MODEL` | Review model when `AI_REVIEW_PROVIDER=openai`; defaults to `gpt-4.1-mini` (`openai/gpt-4.1-mini` on OpenRouter). |
+| `OPENAI_EMBEDDING_MODEL` | Optional embedding-model override; it must produce the migration's fixed 1536 dimensions. Changing the name, even only its prefix, hides existing vectors until each repository is reindexed with `--force true`. |
 | `RAG_RETRIEVAL_LIMIT` | Optional positive cap on standards chunks injected into one review; defaults to `6`. |
 
 `AIReviewEngine` accepts a bounded diff and optional repository standards, requests JSON-only review output, validates it with Zod, and maps each finding to the existing Prisma `Finding` fields. `RagReviewContextProvider` returns both prompt snippets and stable source references. The engine strips invented standard citations; persisted finding evidence contains only references that were actually retrieved. The review worker persists analysis and queues approved comments; the publication worker posts them later.

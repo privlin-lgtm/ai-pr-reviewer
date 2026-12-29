@@ -101,18 +101,25 @@ describe("ClaudeReviewModel", () => {
     expect(requiredLists).toContainEqual(Object.keys(finding).sort());
   });
 
-  it("resends once when the output missed the schema, then gives up", async () => {
-    const missed = () => reply("schema_enforcement_failed", []);
+  it.each([
+    ["schema_enforcement_failed", /review format/],
+    ["max_tokens", /output limit/],
+  ])("resends once with less thinking after %s, then gives up", async (reason, message) => {
+    const missed = () => reply(reason, []);
     const recovered = stubClient([missed(), reply("end_turn", [{ text: review, type: "text" }])]);
     await expect(recovered.model.complete(request)).resolves.toBe(review);
 
     const failed = stubClient([missed(), missed()]);
-    await expect(failed.model.complete(request)).rejects.toThrow(InvalidAIReviewResponseError);
-    expect(failed.bodies).toHaveLength(2);
+    const failure = failed.model.complete(request);
+    await expect(failure).rejects.toThrow(InvalidAIReviewResponseError);
+    await expect(failure).rejects.toThrow(message);
+    expect(failed.bodies.map((body) => body.output_config)).toEqual([
+      expect.objectContaining({ effort: "medium" }),
+      expect.objectContaining({ effort: "low" }),
+    ]);
   });
 
   it.each([
-    ["max_tokens", null, /output limit/],
     ["refusal", { category: "cyber", explanation: null, type: "refusal" }, /category: cyber/],
     ["model_context_window_exceeded", null, /stopped the review early/],
     ["end_turn", null, /empty review/],
