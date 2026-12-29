@@ -541,7 +541,7 @@ function buildReviewBody(
     "",
     `${result.findings.length} finding(s) analyzed; inline comments include only high-confidence findings on changed lines.`,
     "",
-    buildChangeGroupsSection(files.map((file) => file.path)),
+    buildChangeGroupsSection(files),
   ].join("\n");
 }
 
