@@ -37,7 +37,7 @@ GitHub's review-create API has no caller-supplied idempotency key. The outbox an
 
 ## Local setup
 
-Requirements: Node.js 20+, PostgreSQL with `pgvector`, and a GitHub App.
+Requirements: Node.js 22+, PostgreSQL with `pgvector`, and a GitHub App.
 
 ```bash
 npm ci
