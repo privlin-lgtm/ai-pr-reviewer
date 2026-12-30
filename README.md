@@ -57,9 +57,21 @@ DATABASE_URL=
 GITHUB_APP_ID=
 GITHUB_APP_PRIVATE_KEY=
 GITHUB_WEBHOOK_SECRET=
+
+# AI reviews: Claude by default
+ANTHROPIC_API_KEY=
+ANTHROPIC_REVIEW_MODEL=claude-sonnet-5-6
+# "openai" uses OPENAI_REVIEW_MODEL instead. In a test on 29 Dec 2026, gpt-4.1-mini failed
+# 3 of 3 reviews because its replies did not match the required format
+AI_REVIEW_PROVIDER=anthropic
+
+# Embeddings for repository standards (the worker always needs this key)
 OPENAI_API_KEY=
-OPENAI_REVIEW_MODEL=
+# With an OpenRouter key: https://openrouter.ai/api/v1 and openai/text-embedding-3-small
+OPENAI_BASE_URL=
 OPENAI_EMBEDDING_MODEL=
+# Only used when AI_REVIEW_PROVIDER=openai; on OpenRouter: openai/gpt-4.1-mini
+OPENAI_REVIEW_MODEL=
 RAG_RETRIEVAL_LIMIT=
 
 # Webhook protection (optional defaults shown)
@@ -158,7 +170,7 @@ The flag is honored only when `NODE_ENV=development`; it supplies a typed, deter
 
 ### Public demo deployment
 
-`PUBLIC_DEMO_DEPLOYMENT=true` turns a production build into a read-only public demo. The dashboard serves the same fixed sample with a "Public demo" banner. `proxy.ts` answers every `/api/*` route with 404, so sign-in, the webhook, repository settings and retries are all off. The deployment needs no database, GitHub App or OpenAI key, and none should be set on it. Only the exact value `true` enables it. Without it, a production build never shows demo data.
+`PUBLIC_DEMO_DEPLOYMENT=true` turns a production build into a read-only public demo. The dashboard serves the same fixed sample with a "Public demo" banner. `proxy.ts` answers every `/api/*` route with 404, so sign-in, the webhook, repository settings and retries are all off. The deployment needs no database, GitHub App or model key, and none should be set on it. Only the exact value `true` enables it. Without it, a production build never shows demo data.
 
 To deploy on Vercel: import the repository, keep the detected Next.js settings, add the one environment variable `PUBLIC_DEMO_DEPLOYMENT=true`, and deploy. `npm install` runs `prisma generate`, which needs no database.
 

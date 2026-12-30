@@ -8,7 +8,7 @@ import {
   DiffTooLargeError,
   InvalidAIReviewInputError,
   InvalidAIReviewResponseError,
-  OpenAIReviewRequestError,
+  AIReviewRequestError,
 } from "./errors.js";
 import { splitDiff } from "./diff-splitter.js";
 import {
@@ -51,7 +51,7 @@ export class AIReviewEngine {
     private readonly options: AIReviewEngineOptions,
   ) {
     if (options.model.trim().length === 0) {
-      throw new Error("An OpenAI model name is required.");
+      throw new Error("A review model name is required.");
     }
 
     this.maximumDiffCharacters =
@@ -165,7 +165,7 @@ export class AIReviewEngine {
         throw error;
       }
 
-      throw new OpenAIReviewRequestError({ cause: error });
+      throw new AIReviewRequestError({ cause: error });
     }
   }
 }
@@ -204,7 +204,7 @@ function parseReviewResponse(response: string): AIReviewResult {
   try {
     parsed = JSON.parse(response);
   } catch (error) {
-    throw new InvalidAIReviewResponseError("OpenAI did not return valid JSON.", {
+    throw new InvalidAIReviewResponseError("The review model did not return valid JSON.", {
       cause: error,
     });
   }
@@ -212,7 +212,7 @@ function parseReviewResponse(response: string): AIReviewResult {
   const validation = AIReviewResponseSchema.safeParse(parsed);
   if (!validation.success) {
     throw new InvalidAIReviewResponseError(
-      `OpenAI review response did not match the required contract: ${validation.error.message}`,
+      `The AI review response did not match the required contract: ${validation.error.message}`,
     );
   }
 

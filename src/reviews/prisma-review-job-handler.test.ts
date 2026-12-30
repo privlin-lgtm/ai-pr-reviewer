@@ -41,7 +41,7 @@ test("cancels a stale claimed head before analysis or persistence", async () => 
         throw new Error("not reached");
       },
     } as never,
-    { modelName: "test" },
+    { modelName: "test", provider: "anthropic" },
   );
 
   assert.equal(

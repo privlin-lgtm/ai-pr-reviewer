@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { AIReviewProvider } from "./config.js";
+
 export const FindingCategorySchema = z.enum([
   "BUG",
   "SECURITY",
@@ -49,7 +51,9 @@ export const AIReviewFindingSchema = z
     rationale: z.string().min(1).max(MAXIMUM_TEXT_CHARACTERS).default("No rationale was supplied."),
     recommendation: z.string().min(1).max(MAXIMUM_TEXT_CHARACTERS),
     severity: FindingSeveritySchema,
-    side: DiffSideSchema.default(null),
+    side: DiffSideSchema.default(null).describe(
+      "Set exactly when startLine and endLine are both set; otherwise null.",
+    ),
     startLine: LineNumberSchema.default(null),
     standardViolation: StandardViolationSchema.nullable().default(null),
     title: z.string().min(1).max(MAXIMUM_TITLE_CHARACTERS),
@@ -160,7 +164,7 @@ export interface PrismaFindingDraft {
   confidence: number;
   endLine: number | null;
   evidence: {
-    source: "openai";
+    source: AIReviewProvider;
     citedStandards?: RetrievedStandardSource[];
     standardViolation?: StandardViolation;
   };
@@ -174,16 +178,19 @@ export interface PrismaFindingDraft {
   title: string;
 }
 
-export function toPrismaFindingDraft(finding: AIReviewFinding): PrismaFindingDraft {
+export function toPrismaFindingDraft(
+  finding: AIReviewFinding,
+  source: AIReviewProvider,
+): PrismaFindingDraft {
   return {
     category: finding.category,
     confidence: finding.confidence,
     endLine: finding.endLine,
     evidence:
       finding.standardViolation === null
-        ? { source: "openai" }
+        ? { source }
         : {
-            source: "openai",
+            source,
             standardViolation: finding.standardViolation,
           },
     path: finding.path,

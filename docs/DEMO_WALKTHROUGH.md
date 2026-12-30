@@ -4,7 +4,7 @@
 
 **Audience:** recruiters and engineering managers  
 **Length:** 5–7 minutes  
-**Demo baseline:** a configured PostgreSQL + pgvector database, GitHub App, OpenAI key, and separately running worker. Use `npm run seed:demo` only for clearly labeled local dashboard data; it creates no GitHub side effects.
+**Demo baseline:** a configured PostgreSQL + pgvector database, GitHub App, Anthropic and OpenAI keys, and separately running worker. Use `npm run seed:demo` only for clearly labeled local dashboard data; it creates no GitHub side effects.
 
 ## 0:00–0:40 — Opening
 
@@ -26,7 +26,7 @@
 >
 > Before returning a `202`, it uses PostgreSQL to rate-limit valid deliveries and persist a delivery plus idempotent review job. GitHub delivery IDs and repository/PR/head-SHA job keys prevent ordinary duplicate work.
 >
-> The request never calls OpenAI or posts a GitHub review. That keeps webhook response time predictable and lets GitHub retry a `503` when durable persistence is unavailable.
+> The request never calls an AI model or posts a GitHub review. That keeps webhook response time predictable and lets GitHub retry a `503` when durable persistence is unavailable.
 
 ## 1:30–2:40 — Worker, RAG, AI findings, and risk
 
@@ -95,7 +95,7 @@ npm run build
 >
 > Prisma models the relational metadata, while pgvector operations use parameterized raw SQL because vector values are not natively materialized by Prisma. Retrieval is always scoped by repository, branch, and embedding model to avoid cross-repository context leakage.
 >
-> The current membership sync depends on GitHub reporting App-accessible installations. A production deployment still needs user-provided OAuth credentials, GitHub App credentials, OpenAI credentials, managed PostgreSQL backups, and separately deployed dashboard and worker processes.
+> The current membership sync depends on GitHub reporting App-accessible installations. A production deployment still needs user-provided OAuth credentials, GitHub App credentials, Anthropic and OpenAI credentials, managed PostgreSQL backups, and separately deployed dashboard and worker processes.
 
 ## 6:15–6:40 — Closing
 

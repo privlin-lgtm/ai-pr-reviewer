@@ -8,7 +8,8 @@ A portfolio-scale GitHub App that reviews pull requests, posts high-confidence i
 
 ```text
 GitHub -> Next.js webhook -> PostgreSQL job queue -> Node review worker
-                                                  |-> OpenAI (embeddings + review)
+                                                  |-> Claude (review)
+                                                  |-> OpenAI (embeddings)
                                                   |-> GitHub API (diffs/comments)
 Dashboard <-------------------------------------- PostgreSQL + pgvector
 ```
@@ -32,7 +33,8 @@ components/
 lib/
   auth/                        # dashboard session and authorization
   github/                      # App JWT, installation token, REST client
-  openai/                      # structured review and embedding clients
+  ai/                          # structured review clients (Claude, OpenAI)
+  rag/                         # OpenAI embedding client
   prisma.ts
   security/                    # signature verification, encryption helpers
   validation/                  # Zod request and webhook schemas
@@ -103,7 +105,7 @@ Run Prisma migrations before starting a worker, then start the standalone proces
 npm run worker
 ```
 
-The worker requires `DATABASE_URL`, all three GitHub App variables above, and `OPENAI_API_KEY`. It also honors `OPENAI_REVIEW_MODEL`, `OPENAI_EMBEDDING_MODEL`, and `RAG_RETRIEVAL_LIMIT`. `REVIEW_WORKER_ID` optionally supplies a stable worker identity; otherwise the hostname and process ID are used. `REVIEW_WORKER_POLL_MS` controls the idle poll delay and must be a positive integer (default `1000`).
+The worker requires `DATABASE_URL`, all three GitHub App variables above, `ANTHROPIC_API_KEY` for reviews, and `OPENAI_API_KEY` for embeddings. It also honors `AI_REVIEW_PROVIDER`, `ANTHROPIC_REVIEW_MODEL`, `OPENAI_REVIEW_MODEL`, `OPENAI_BASE_URL`, `OPENAI_EMBEDDING_MODEL`, and `RAG_RETRIEVAL_LIMIT`. `REVIEW_WORKER_ID` optionally supplies a stable worker identity; otherwise the hostname and process ID are used. `REVIEW_WORKER_POLL_MS` controls the idle poll delay and must be a positive integer (default `1000`).
 
 Each iteration claims due `ReviewJob`, `PublicationOutbox`, and `RepositoryIndexJob` rows with `FOR UPDATE SKIP LOCKED`. Claims carry an expiring lease, heartbeat, ownership check, bounded exponential backoff, and terminal failure state. A superseded PR head is cancelled without AI work. Analysis persists the installation, repository, PR, review, findings, metrics, and a publication outbox record atomically; it does not call GitHub in that transaction. A dedicated publisher rechecks a stable hidden review marker before writing externally. This makes publication at-least-once: a narrow lookup/write crash race remains because GitHub does not offer a caller idempotency key. SIGINT and SIGTERM stop polling after the active iteration; `/healthz` and `/readyz` expose worker liveness and PostgreSQL readiness.
 
@@ -115,9 +117,13 @@ The App Router dashboard is served by `npm run dev` and built with `npm run buil
 
 | Variable | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Server-only API key used by the OpenAI review adapter. |
-| `OPENAI_REVIEW_MODEL` | Optional model override for reviews; the integration defaults to `gpt-4.1-mini`. |
-| `OPENAI_EMBEDDING_MODEL` | Optional embedding-model override; it must produce the migration's fixed 1536 dimensions. |
+| `ANTHROPIC_API_KEY` | Server-only Claude API key used to write reviews. |
+| `ANTHROPIC_REVIEW_MODEL` | Optional Claude model override (Claude 4.6 or later); defaults to `claude-sonnet-5-6`. |
+| `AI_REVIEW_PROVIDER` | `anthropic` (default) or `openai`. Set `openai` to use the earlier review model. In a test on 29 December 2026, `gpt-4.1-mini` failed 3 of 3 reviews because its replies did not match the required format; the OpenAI client asks for JSON but does not send the schema. |
+| `OPENAI_API_KEY` | Server-only key for embeddings, and for reviews when `AI_REVIEW_PROVIDER=openai`. An OpenRouter key works with `OPENAI_BASE_URL`. |
+| `OPENAI_BASE_URL` | Optional; `https://openrouter.ai/api/v1` sends every OpenAI call through OpenRouter: embeddings, and reviews when `AI_REVIEW_PROVIDER=openai`. Model names then need the `openai/` prefix. |
+| `OPENAI_REVIEW_MODEL` | Review model when `AI_REVIEW_PROVIDER=openai`; defaults to `gpt-4.1-mini` (`openai/gpt-4.1-mini` on OpenRouter). |
+| `OPENAI_EMBEDDING_MODEL` | Optional embedding-model override; it must produce the migration's fixed 1536 dimensions. Changing the name, even only its prefix, hides existing vectors until each repository is reindexed with `--force true`. |
 | `RAG_RETRIEVAL_LIMIT` | Optional positive cap on standards chunks injected into one review; defaults to `6`. |
 
 `AIReviewEngine` accepts a bounded diff and optional repository standards, requests JSON-only review output, validates it with Zod, and maps each finding to the existing Prisma `Finding` fields. `RagReviewContextProvider` returns both prompt snippets and stable source references. The engine strips invented standard citations; persisted finding evidence contains only references that were actually retrieved. The review worker persists analysis and queues approved comments; the publication worker posts them later.
@@ -136,7 +142,7 @@ The `RepositoryDocument` Prisma model declares its `vector(1536)` column as `Uns
 4. The worker locks one job with `FOR UPDATE SKIP LOCKED`, obtains an installation token, and fetches PR metadata, changed files, and the head SHA. If the PR changed, the stale job is cancelled and the newer webhook job wins.
 5. The worker filters generated, binary, oversized, and ignored paths. For each eligible diff, it derives deterministic signals such as security-sensitive paths, migration changes, public API changes, test coverage changes, and diff size.
 6. It retrieves matching standards chunks from `repository_documents` using pgvector, scoped strictly to the same repository and current default/head branch. Relevant `.github` guidance and configured documents are prioritized.
-7. OpenAI receives a structured prompt containing the diff, limited surrounding code, retrieved standards, and a JSON schema for findings. It must return only actionable findings with file, line, severity, category, rationale, and confidence.
+7. The review model (Claude by default) receives a structured prompt containing the diff, limited surrounding code, retrieved standards, and a JSON schema for findings. It must return only actionable findings with file, line, severity, category, rationale, and confidence.
 8. The worker rejects malformed, low-confidence, duplicate, out-of-diff, or unsupported-line findings. It calculates and stores the final risk score and contributing signals.
 9. The analysis transaction creates one `PublicationOutbox` record and associates only validated high-confidence findings with it. Low-confidence or unplaceable findings are `SUPPRESSED`. The publication worker posts the summary and eligible inline comments, then transitions only associated findings to `PUBLISHED`; terminal publication failure marks them `FAILED`.
 10. The dashboard reads persisted data only. It can show pending/failed states, score history, comments, and the standards sources used for each review.
@@ -161,7 +167,7 @@ At review time, retrieval is constrained by `repository_id`, excludes stale/dele
 | `Finding` | Review-local, deduplicated AI feedback with diff location, severity, confidence, evidence, and publication state. |
 | `PublicationOutbox` | Durable GitHub review payload, stable idempotency marker, claims, attempts, lease, and external review identity. |
 | `RepositoryIndexJob` | Durable indexing lifecycle with source target, status, attempts, counts, leases, and errors. |
-| `ReviewMetrics` | One-to-one aggregate for OpenAI token use, cost, analysis scope, published-comment count, and duration. |
+| `ReviewMetrics` | One-to-one aggregate for model token use, cost, analysis scope, published-comment count, and duration. |
 
 Use PostgreSQL foreign keys, tenant-scoped indexes (especially `repository_id`), and `pgvector` for embeddings. Store only metadata and hashes for raw webhook bodies unless temporary payload retention is required for debugging.
 
@@ -177,7 +183,7 @@ Use PostgreSQL foreign keys, tenant-scoped indexes (especially `repository_id`),
 | Pull request unique repository + number, plus repository + state + GitHub update time | Supports GitHub identity, active-PR filtering, and the default dashboard ordering without a table scan. |
 | Review unique PR + head SHA, plus PR + creation time and status + creation time | Avoids duplicate analysis of one revision, provides review history, and exposes queued/failed work efficiently. |
 | Finding unique review + fingerprint and review + status + severity | Suppresses duplicate AI findings and serves review-detail filtering without an additional index per column. |
-| One-to-one `ReviewMetrics.reviewId` | Keeps aggregate OpenAI usage and duration aligned with exactly one review without duplicating metrics rows. |
+| One-to-one `ReviewMetrics.reviewId` | Keeps aggregate model usage and duration aligned with exactly one review without duplicating metrics rows. |
 
 Application validation must keep `Review.riskScore` in the `0–100` range and `Finding.confidence` in the `0.00–1.00` range. This leaves range rules close to the review/scoring logic while Prisma manages the relational constraints.
 
@@ -202,8 +208,8 @@ Dashboard routes require an authenticated user and repository membership. Worker
 - Validate the GitHub webhook HMAC against the raw body with a timing-safe comparison. Require a configured secret, enforce a small body limit, and log only redacted metadata.
 - Treat GitHub delivery IDs and review head SHAs as idempotency keys. Queue first, acknowledge quickly, and use a transactional outbox plus a stable review marker to reduce duplicate external publication. Document and monitor the remaining at-least-once race.
 - Authenticate as a GitHub App using a short-lived JWT signed by a protected private key. Request installation tokens on demand, cache only until expiry, use least-privilege permissions, and never expose app credentials to the browser.
-- Enforce repository and installation ownership on every dashboard query and retrieval query. Encrypt configuration secrets at rest and keep OpenAI/GitHub secrets in the deployment secret manager.
-- Use transactional job claims, exponential retry for GitHub/OpenAI `429` and `5xx` responses, bounded attempts, and a visible failed/dead-letter state. Do not retry invalid signatures, validation errors, or unsupported diffs.
+- Enforce repository and installation ownership on every dashboard query and retrieval query. Encrypt configuration secrets at rest and keep Anthropic/OpenAI/GitHub secrets in the deployment secret manager.
+- Use transactional job claims, exponential retry for GitHub/Anthropic/OpenAI `429` and `5xx` responses, bounded attempts, and a visible failed/dead-letter state. Do not retry invalid signatures, validation errors, or unsupported diffs.
 - Pin analysis to the webhook head SHA; cancel or supersede jobs when a newer SHA arrives. Limit token size, file count, and per-review cost; record model and prompt version for auditability.
 - Ask the model for structured data, validate it server-side, and never execute model output. Keep a human-visible confidence threshold and permit an opt-out/ignore-path configuration.
 
@@ -218,7 +224,7 @@ Operational telemetry should include webhook acceptance/rejection, job latency a
 Build only the following first:
 
 1. GitHub App installation for selected repositories, signed webhook ingestion, and database-backed asynchronous PR analysis.
-2. Analysis for TypeScript/JavaScript text diffs with file/size limits, one structured OpenAI review call, risk score, and high-confidence GitHub inline comments plus a summary.
+2. Analysis for TypeScript/JavaScript text diffs with file/size limits, one structured AI review call, risk score, and high-confidence GitHub inline comments plus a summary.
 3. A dashboard for repository selection, review history, review detail, score explanation, and failed-job retry.
 4. RAG limited to configured Markdown guidance files with incremental embeddings and repository-scoped retrieval.
 

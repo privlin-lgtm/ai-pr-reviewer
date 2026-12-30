@@ -62,7 +62,7 @@ const reviewWorker = new ReviewJobWorker(
     prisma,
     gitHubServices.pullRequests,
     createAIReviewEngine(aiConfig, { contextProvider }),
-    { modelName: aiConfig.model },
+    { modelName: aiConfig.model, provider: aiConfig.provider },
   ),
   workerId,
 );
