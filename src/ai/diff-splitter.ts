@@ -1,5 +1,7 @@
 export interface DiffPart {
   content: string;
+  /** True when the part holds only some of the hunks of at least one file. */
+  hasIncompleteFile: boolean;
   paths: string[];
 }
 
@@ -10,11 +12,14 @@ export interface SplitDiffResult {
 
 interface DiffPiece {
   content: string;
+  isIncompleteFile: boolean;
   path: string;
 }
 
-const FILE_HEADER = /^diff --git /m;
-const HUNK_HEADER = /^@@ /m;
+// Git ends lines with "\n" only. With the m flag, ^ would also match after a carriage
+// return inside a changed line, so a crafted line could pass as a header.
+const FILE_HEADER = /(?<![^\n])diff --git /;
+const HUNK_HEADER = /(?<![^\n])@@ /;
 
 /**
  * Splits a unified diff into parts of at most `maximumCharacters` each, without
@@ -36,7 +41,7 @@ export function splitDiff(
   for (const file of splitAt(diff, FILE_HEADER)) {
     const path = readPath(file);
     if (file.length <= maximumCharacters) {
-      pieces.push({ content: file, path });
+      pieces.push({ content: file, isIncompleteFile: false, path });
       continue;
     }
 
@@ -55,13 +60,13 @@ export function splitDiff(
         continue;
       }
       if (current.length + hunk.length > maximumCharacters) {
-        pieces.push({ content: current, path });
+        pieces.push({ content: current, isIncompleteFile: true, path });
         current = header;
       }
       current += hunk;
     }
     if (current !== header) {
-      pieces.push({ content: current, path });
+      pieces.push({ content: current, isIncompleteFile: true, path });
     }
   }
 
@@ -70,6 +75,7 @@ export function splitDiff(
     const last = parts.at(-1);
     if (last !== undefined && last.content.length + piece.content.length <= maximumCharacters) {
       last.content += piece.content;
+      last.hasIncompleteFile ||= piece.isIncompleteFile;
       if (!last.paths.includes(piece.path)) {
         last.paths.push(piece.path);
       }
@@ -80,7 +86,11 @@ export function splitDiff(
       skipped.add(piece.path);
       continue;
     }
-    parts.push({ content: piece.content, paths: [piece.path] });
+    parts.push({
+      content: piece.content,
+      hasIncompleteFile: piece.isIncompleteFile,
+      paths: [piece.path],
+    });
   }
 
   return { parts, skippedPaths: [...skipped] };
@@ -105,7 +115,74 @@ function splitAt(text: string, header: RegExp): string[] {
   return sections;
 }
 
-function readPath(file: string): string {
-  const match = /^diff --git a\/(.*?) b\//.exec(file);
-  return match?.[1] ?? "<unknown>";
+/**
+ * Reads the path of one file's diff: the new path, or the old one for a deleted file.
+ * The "diff --git" line comes last because it is ambiguous when a name contains " b/".
+ * The path is decoded, so it can hold any character, including line breaks.
+ */
+export function readPath(file: string): string {
+  const firstHunk = file.search(HUNK_HEADER);
+  const lines = (firstHunk === -1 ? file : file.slice(0, firstHunk)).split("\n");
+  const valueOf = (prefix: string) =>
+    lines.find((line) => line.startsWith(prefix))?.slice(prefix.length);
+
+  return (
+    decodePath(valueOf("+++ "), "b/") ??
+    decodePath(valueOf("rename to "), "") ??
+    decodePath(valueOf("copy to "), "") ??
+    decodePath(valueOf("--- "), "a/") ??
+    readHeaderPath(valueOf("diff --git ")) ??
+    "<unknown>"
+  );
+}
+
+/** Files with none of the other path lines are not renamed, so both names are the same. */
+function readHeaderPath(names: string | undefined): string | undefined {
+  if (names === undefined) {
+    return undefined;
+  }
+  const middle = (names.length - 1) / 2;
+  const oldPath = decodePath(names.slice(0, middle), "a/");
+  const newPath = decodePath(names.slice(middle + 1), "b/");
+  return oldPath === newPath ? newPath : undefined;
+}
+
+function decodePath(value: string | undefined, prefix: string): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  // Git ends an unquoted name that contains a space with a tab.
+  const name = value.replace(/\t$/, "");
+  const path = name.length > 1 && name.startsWith('"') && name.endsWith('"')
+    ? unquote(name.slice(1, -1))
+    : name;
+  return path.startsWith(prefix) && path.length > prefix.length
+    ? path.slice(prefix.length)
+    : undefined;
+}
+
+const ESCAPED_CHARACTERS: Record<string, string> = {
+  a: "\u0007",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
+
+/** Decodes git's C-style quoting, where an octal escape is one byte of a UTF-8 name. */
+function unquote(quoted: string): string {
+  const pieces = quoted.match(/\\[0-7]{3}|\\.|[^\\]+/g) ?? [];
+  return Buffer.concat(
+    pieces.map((piece) => {
+      if (!piece.startsWith("\\")) {
+        return Buffer.from(piece);
+      }
+      const escaped = piece.slice(1);
+      return escaped.length === 3
+        ? Buffer.from([Number.parseInt(escaped, 8)])
+        : Buffer.from(ESCAPED_CHARACTERS[escaped] ?? escaped);
+    }),
+  ).toString("utf8");
 }

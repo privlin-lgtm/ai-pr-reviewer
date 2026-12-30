@@ -235,6 +235,72 @@ test("reviews an oversized diff in parts instead of refusing it", async () => {
   assert.match(result.summary, /reviewed in 2 part\(s\)/);
 });
 
+test("keeps the most severe results when the parts return more than the limit", async () => {
+  const file = (name: string) =>
+    `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-a\n+A\n`;
+  const response = (severity: string, findings: number, recommendations: number) =>
+    JSON.stringify({
+      findings: Array.from({ length: findings }, (_, index) => ({
+        recommendation: "Fix it.",
+        severity,
+        title: `${severity} ${index}`,
+      })),
+      recommendations: Array.from({ length: recommendations }, (_, index) => ({
+        detail: "Do it.",
+        priority: severity,
+        relatedPaths: [],
+        title: `${severity} ${index}`,
+      })),
+      summary: `${severity} part.`,
+    });
+  const engine = new AIReviewEngine(
+    new StubReviewModel([response("LOW", 100, 20), response("CRITICAL", 2, 1)]),
+    { maximumDiffCharacters: file("a.ts").length, model: "test-model" },
+  );
+
+  const result = await engine.analyzeDiff({ ...request, diff: file("a.ts") + file("b.ts") });
+
+  assert.equal(result.findings.length, 100);
+  assert.deepEqual(
+    result.findings.slice(0, 3).map((finding) => finding.title),
+    ["CRITICAL 0", "CRITICAL 1", "LOW 0"],
+  );
+  assert.equal(result.recommendations.length, 20);
+  assert.equal(result.recommendations[0]!.title, "CRITICAL 0");
+  assert.match(result.summary, /Left out 2 finding\(s\) and 1 recommendation\(s\)/);
+});
+
+test("tells the model when a part holds only some of a file's changes", async () => {
+  const header = "diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n";
+  const hunks = ["@@ -1 +1 @@\n-a\n+A\n", "@@ -9 +9 @@\n-b\n+B\n"];
+  const other = "diff --git a/c.ts b/c.ts\n--- a/c.ts\n+++ b/c.ts\n@@ -1 +1 @@\n-c\n+C\n";
+  const model = new StubReviewModel([validResponse, validResponse, validResponse]);
+  const engine = new AIReviewEngine(model, {
+    maximumDiffCharacters: header.length + hunks[0]!.length,
+    model: "test-model",
+  });
+
+  await engine.analyzeDiff({ ...request, diff: header + hunks.join("") + other });
+
+  assert.deepEqual(
+    model.requests.map(({ userPrompt }) => /only some of its changes/.test(userPrompt)),
+    [true, true, false],
+  );
+});
+
+test("keeps control characters in a skipped file's name out of the summary", async () => {
+  const small = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+A\n";
+  const huge = `diff --git "a/x\\n# y.ts" "b/x\\n# y.ts"\n@@ -1 +1 @@\n-a\n+${"A".repeat(200)}\n`;
+  const engine = new AIReviewEngine(new StubReviewModel([validResponse]), {
+    maximumDiffCharacters: small.length,
+    model: "test-model",
+  });
+
+  const result = await engine.analyzeDiff({ ...request, diff: small + huge });
+
+  assert.match(result.summary, /because of size limits: x# y\.ts\./);
+});
+
 test("names files left out when a split diff exceeds the part limit", async () => {
   const fileA = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+A\n";
   const fileB = "diff --git a/src/b.ts b/src/b.ts\n--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1 +1 @@\n-b\n+B\n";
