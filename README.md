@@ -61,7 +61,8 @@ GITHUB_WEBHOOK_SECRET=
 # AI reviews: Claude by default
 ANTHROPIC_API_KEY=
 ANTHROPIC_REVIEW_MODEL=claude-sonnet-5-6
-# "openai" goes back to OPENAI_REVIEW_MODEL
+# "openai" uses OPENAI_REVIEW_MODEL instead. In a test on 29 Dec 2026, gpt-4.1-mini failed
+# 3 of 3 reviews because its replies did not match the required format
 AI_REVIEW_PROVIDER=anthropic
 
 # Embeddings for repository standards (the worker always needs this key)

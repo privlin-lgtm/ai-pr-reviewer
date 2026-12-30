@@ -119,7 +119,7 @@ The App Router dashboard is served by `npm run dev` and built with `npm run buil
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Server-only Claude API key used to write reviews. |
 | `ANTHROPIC_REVIEW_MODEL` | Optional Claude model override (Claude 4.6 or later); defaults to `claude-sonnet-5-6`. |
-| `AI_REVIEW_PROVIDER` | `anthropic` (default) or `openai`. Set `openai` to go back to the earlier review model. |
+| `AI_REVIEW_PROVIDER` | `anthropic` (default) or `openai`. Set `openai` to use the earlier review model. In a test on 29 December 2026, `gpt-4.1-mini` failed 3 of 3 reviews because its replies did not match the required format; the OpenAI client asks for JSON but does not send the schema. |
 | `OPENAI_API_KEY` | Server-only key for embeddings, and for reviews when `AI_REVIEW_PROVIDER=openai`. An OpenRouter key works with `OPENAI_BASE_URL`. |
 | `OPENAI_BASE_URL` | Optional; `https://openrouter.ai/api/v1` sends every OpenAI call through OpenRouter: embeddings, and reviews when `AI_REVIEW_PROVIDER=openai`. Model names then need the `openai/` prefix. |
 | `OPENAI_REVIEW_MODEL` | Review model when `AI_REVIEW_PROVIDER=openai`; defaults to `gpt-4.1-mini` (`openai/gpt-4.1-mini` on OpenRouter). |
