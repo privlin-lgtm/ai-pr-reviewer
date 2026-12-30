@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { AIReviewResult } from "../ai/types.js";
+import type { AnalyzedDiff } from "../ai/types.js";
 import type { ChangedFile, PullRequestMetadata } from "../github/types.js";
 import { PrismaReviewJobHandler, toGitHubMarkdown } from "./prisma-review-job-handler.js";
 import type { ClaimedReviewJob } from "./review-job-worker.js";
@@ -47,7 +47,8 @@ const files: ChangedFile[] = [{
   status: "added",
 }];
 
-const reviewResult: AIReviewResult = {
+const reviewResult: AnalyzedDiff = {
+  coverage: { incompletePaths: [], modelCalls: 1, skippedPaths: [] },
   findings: [{
     category: "SECURITY",
     confidence: 0.9,
@@ -253,6 +254,28 @@ describe("PrismaReviewJobHandler", () => {
       expect(text).not.toContain("![x]");
       expect(text).not.toContain("<img");
       expect(text).toContain("@\u200bacme/security");
+    }
+  });
+
+  it("lists skipped files and records what the model really read", async () => {
+    const { analysisTransaction, handler, pullRequests, reviewEngine } = createHandler();
+    const skippedPaths = ["yarn.lock", "vendor/`@acme`.js", ...Array.from({ length: 100 }, (_, i) => `vendor/${i}.go`)];
+    pullRequests.listChangedFiles.mockResolvedValueOnce(
+      ["src/auth.ts", "src/big.ts", ...skippedPaths].map((path) => ({ ...files[0]!, path })),
+    );
+    reviewEngine.analyzeDiff.mockResolvedValueOnce({
+      ...reviewResult,
+      coverage: { incompletePaths: ["src/big.ts"], modelCalls: 3, skippedPaths },
+    });
+
+    await handler.process(job);
+
+    const { body } = analysisTransaction.publicationOutbox.upsert.mock.calls[0]![0].create.payload;
+    expect(body).toContain("**Not reviewed (102):** `yarn.lock`, `vendor/@acme.js`, ");
+    expect(body).toContain(" and 2 more.");
+    const [metrics] = analysisTransaction.reviewMetrics.upsert.mock.calls[0]!;
+    for (const values of [metrics.create, metrics.update]) {
+      expect(values).toMatchObject({ filesAnalyzed: 1, filesChanged: 104, modelCallCount: 3 });
     }
   });
 

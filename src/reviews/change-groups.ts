@@ -105,10 +105,15 @@ function formatGroup(label: string, files: ListedFile[]): string {
 }
 
 function formatFile(file: ListedFile): string {
-  const characters = [...file.path.replace(/[\u0000-\u001f\u007f`]/g, "")];
+  return `${formatPath(file.path)}${file.status === "removed" ? " (deleted)" : ""}`;
+}
+
+/** Shows a path from a pull request as an inert, shortened code span. */
+export function formatPath(path: string): string {
+  const characters = [...path.replace(/[\u0000-\u001f\u007f`]/g, "")];
   const shown =
     characters.length <= MAXIMUM_PATH_CHARACTERS
       ? characters.join("")
       : `\u2026${characters.slice(1 - MAXIMUM_PATH_CHARACTERS).join("")}`;
-  return `\`${shown || "?"}\`${file.status === "removed" ? " (deleted)" : ""}`;
+  return `\`${shown || "?"}\``;
 }

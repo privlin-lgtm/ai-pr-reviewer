@@ -4,7 +4,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 
 import type { AIReviewEngine } from "../ai/ai-review-engine.js";
 import type { AIReviewProvider } from "../ai/config.js";
-import type { AIReviewFinding, AIReviewResult } from "../ai/types.js";
+import type { AIReviewFinding, AIReviewResult, AnalyzedDiff } from "../ai/types.js";
 import type {
   ChangedFile,
   GitHubPullRequestService,
@@ -13,7 +13,7 @@ import type {
 } from "../github/types.js";
 import { PullRequestRiskScorer } from "../risk/pull-request-risk-scorer.js";
 import type { ClaimedReviewJob, ReviewJobHandler } from "./review-job-worker.js";
-import { buildChangeGroupsSection } from "./change-groups.js";
+import { buildChangeGroupsSection, formatPath } from "./change-groups.js";
 import {
   publicationMarker,
   type ReviewPublicationPayload,
@@ -249,7 +249,7 @@ export class PrismaReviewJobHandler implements ReviewJobHandler {
     files: ChangedFile[];
     metadata: PullRequestMetadata;
     persisted: Awaited<ReturnType<PrismaReviewJobHandler["persistPullRequest"]>>;
-    result: AIReviewResult;
+    result: AnalyzedDiff;
     riskScore: number;
     target: {
       installationId: number;
@@ -372,17 +372,17 @@ export class PrismaReviewJobHandler implements ReviewJobHandler {
         create: {
           commentsPublished: 0,
           durationMs: Date.now() - persisted.startedAt.valueOf(),
-          filesAnalyzed: files.filter((file) => file.patch !== null).length,
+          filesAnalyzed: countAnalyzedFiles(files, result.coverage),
           filesChanged: files.length,
-          modelCallCount: 1,
+          modelCallCount: result.coverage.modelCalls,
           reviewId: persisted.review.id,
         },
         update: {
           commentsPublished: 0,
           durationMs: Date.now() - persisted.startedAt.valueOf(),
-          filesAnalyzed: files.filter((file) => file.patch !== null).length,
+          filesAnalyzed: countAnalyzedFiles(files, result.coverage),
           filesChanged: files.length,
-          modelCallCount: 1,
+          modelCallCount: result.coverage.modelCalls,
         },
         where: { reviewId: persisted.review.id },
       });
@@ -534,7 +534,7 @@ function changedLinesForFile(file: ChangedFile): Record<"LEFT" | "RIGHT", Set<nu
 }
 
 function buildReviewBody(
-  result: AIReviewResult,
+  result: AnalyzedDiff,
   riskScore: number,
   files: ChangedFile[],
 ): string {
@@ -548,7 +548,28 @@ function buildReviewBody(
     `${result.findings.length} finding(s) analyzed; inline comments include only high-confidence findings on changed lines.`,
     "",
     buildChangeGroupsSection(files),
+    ...formatSkippedFiles(result.coverage.skippedPaths),
   ].join("\n");
+}
+
+const MAXIMUM_LISTED_SKIPPED_FILES = 100;
+
+function formatSkippedFiles(paths: string[]): string[] {
+  if (paths.length === 0) {
+    return [];
+  }
+  const listed = paths.slice(0, MAXIMUM_LISTED_SKIPPED_FILES).map(formatPath).join(", ");
+  const more = paths.length - MAXIMUM_LISTED_SKIPPED_FILES;
+  return [
+    "",
+    `**Not reviewed (${paths.length}):** ${listed}${more > 0 ? ` and ${more} more` : ""}. Lockfiles, minified or generated files, snapshots and vendored code are skipped by name.`,
+  ];
+}
+
+/** Counts files the model read in full: not binary, not skipped and not cut by a size limit. */
+function countAnalyzedFiles(files: ChangedFile[], coverage: AnalyzedDiff["coverage"]): number {
+  const unread = new Set([...coverage.skippedPaths, ...coverage.incompletePaths]);
+  return files.filter((file) => file.patch !== null && !unread.has(file.path)).length;
 }
 
 const MAXIMUM_GITHUB_MARKDOWN_CHARACTERS = 10_000;

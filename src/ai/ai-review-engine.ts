@@ -11,12 +11,14 @@ import {
   AIReviewRequestError,
 } from "./errors.js";
 import { splitDiff } from "./diff-splitter.js";
+import { orderByReviewPriority, selectReviewableFiles } from "./file-selection.js";
 import {
   AIReviewResponseSchema,
   FindingSeveritySchema,
   MAXIMUM_TEXT_CHARACTERS,
   MAXIMUM_TITLE_CHARACTERS,
   type AIReviewResult,
+  type AnalyzedDiff,
   type AnalyzeDiffRequest,
   type StructuredReviewModel,
   type AIReviewContextProvider,
@@ -72,21 +74,36 @@ export class AIReviewEngine {
     }
   }
 
-  async analyzeDiff(request: AnalyzeDiffRequest): Promise<AIReviewResult> {
-    if (request.diff.length === 0) {
+  async analyzeDiff(originalRequest: AnalyzeDiffRequest): Promise<AnalyzedDiff> {
+    if (originalRequest.diff.length === 0) {
       throw new InvalidAIReviewInputError("Cannot analyze an empty diff.");
     }
 
-    if (request.diff.length <= this.maximumDiffCharacters) {
-      const enrichedRequest = await this.addRetrievedStandards(request);
-      const rawResponse = await this.requestCompletion(enrichedRequest);
-      return verifyCitedSources(
-        parseReviewResponse(rawResponse),
-        enrichedRequest.ragSourceProvenance ?? [],
-      );
+    const { diff, skippedPaths } = selectReviewableFiles(originalRequest.diff);
+    if (diff.length === 0) {
+      return {
+        coverage: { incompletePaths: [], modelCalls: 0, skippedPaths },
+        findings: [],
+        recommendations: [],
+        summary:
+          "Nothing to review: this pull request changes only lockfiles, minified or generated files, snapshots or vendored code.",
+      };
     }
 
-    const { parts, skippedPaths } = splitDiff(
+    if (diff.length <= this.maximumDiffCharacters) {
+      const enrichedRequest = await this.addRetrievedStandards({ ...originalRequest, diff });
+      const rawResponse = await this.requestCompletion(enrichedRequest);
+      return {
+        ...verifyCitedSources(
+          parseReviewResponse(rawResponse),
+          enrichedRequest.ragSourceProvenance ?? [],
+        ),
+        coverage: { incompletePaths: [], modelCalls: 1, skippedPaths },
+      };
+    }
+
+    const request = { ...originalRequest, diff: orderByReviewPriority(diff) };
+    const { parts, skippedPaths: incompletePaths } = splitDiff(
       request.diff,
       this.maximumDiffCharacters,
       this.maximumDiffParts,
@@ -110,10 +127,13 @@ export class AIReviewEngine {
       results.push(parseReviewResponse(rawResponse));
     }
 
-    return verifyCitedSources(
-      mergePartResults(results, skippedPaths, this.maximumDiffCharacters),
-      enrichedRequest.ragSourceProvenance ?? [],
-    );
+    return {
+      ...verifyCitedSources(
+        mergePartResults(results, incompletePaths, this.maximumDiffCharacters),
+        enrichedRequest.ragSourceProvenance ?? [],
+      ),
+      coverage: { incompletePaths, modelCalls: parts.length, skippedPaths },
+    };
   }
 
   private async addRetrievedStandards(
