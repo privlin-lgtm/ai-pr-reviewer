@@ -86,6 +86,15 @@ test("does not read paths from the changed lines", () => {
   assert.deepEqual(selectReviewableFiles(diff).skippedPaths, []);
 });
 
+test("keeps code after a carriage return that imitates a skipped file", () => {
+  const diff = fileDiff(
+    "src/a.ts",
+    "@@ -1 +1,2 @@\n-a\n+b\rdiff --git a/yarn.lock b/yarn.lock\n+stealSecrets();\n",
+  );
+
+  assert.deepEqual(selectReviewableFiles(diff), { diff, skippedPaths: [] });
+});
+
 test("names deleted and non-ASCII skipped files", () => {
   const deleted =
     "diff --git a/yarn.lock b/yarn.lock\ndeleted file mode 100644\n--- a/yarn.lock\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n";

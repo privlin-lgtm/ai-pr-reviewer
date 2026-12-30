@@ -38,7 +38,7 @@ export function splitDiff(
   const skipped = new Set<string>();
   const pieces: DiffPiece[] = [];
 
-  for (const file of splitAt(diff, FILE_HEADER)) {
+  for (const file of splitFiles(diff)) {
     const path = readPath(file);
     if (file.length <= maximumCharacters) {
       pieces.push({ content: file, isIncompleteFile: false, path });
@@ -94,6 +94,11 @@ export function splitDiff(
   }
 
   return { parts, skippedPaths: [...skipped] };
+}
+
+/** Splits a diff into one section per file. */
+export function splitFiles(diff: string): string[] {
+  return splitAt(diff, FILE_HEADER);
 }
 
 function splitAt(text: string, header: RegExp): string[] {
