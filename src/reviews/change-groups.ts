@@ -7,8 +7,7 @@ type ListedFile = Pick<ChangedFile, "path" | "status">;
 const MAXIMUM_LISTED_PATHS = 20;
 const MAXIMUM_PATH_CHARACTERS = 200;
 
-const TEST_PATH_PATTERNS: RegExp[] = [
-  /(^|\/)(__tests__|__mocks__|tests?|specs?|e2e|cypress|playwright)\//i,
+const TEST_NAME_PATTERNS: RegExp[] = [
   /\.(test|spec|e2e)\.[cm]?[jt]sx?$/i,
   /(^|\/)test_[^/]+\.py$/i,
   /_test\.(py|go|rb|exs?)$/i,
@@ -16,8 +15,16 @@ const TEST_PATH_PATTERNS: RegExp[] = [
   /Tests?\.(java|kt|cs|swift|scala)$/,
 ];
 
+const DOCUMENT_PATTERN = /\.(md|mdx|rst|adoc)$/i;
+
+/** Everything here but documents counts as a test, because fixtures are often data files. */
+const TEST_FOLDER_PATTERN = /(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|playwright)\//i;
+
+/** "spec" can also mean a specification, such as spec/openapi.yaml, so only code counts. */
+const SPEC_FOLDER_PATTERN = /(^|\/)specs?\//i;
+
 const OTHER_PATH_PATTERNS: RegExp[] = [
-  /\.(md|mdx|rst|txt|adoc)$/i,
+  /\.txt$/i,
   /(^|\/)(docs?|\.github)\//i,
   /(^|\/)(LICENSE|NOTICE|CHANGELOG|CODEOWNERS)(\.[^/]*)?$/i,
   /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|go\.sum|Gemfile\.lock|composer\.lock)$/i,
@@ -28,13 +35,19 @@ const OTHER_PATH_PATTERNS: RegExp[] = [
 
 /** Classifies a changed path by its name only; it never reads the file. */
 export function classifyChangedPath(path: string): ChangeGroup {
-  if (TEST_PATH_PATTERNS.some((pattern) => pattern.test(path))) {
+  if (TEST_NAME_PATTERNS.some((pattern) => pattern.test(path))) {
+    return "TEST";
+  }
+  if (DOCUMENT_PATTERN.test(path)) {
+    return "OTHER";
+  }
+  if (TEST_FOLDER_PATTERN.test(path)) {
     return "TEST";
   }
   if (OTHER_PATH_PATTERNS.some((pattern) => pattern.test(path))) {
     return "OTHER";
   }
-  return "SOURCE";
+  return SPEC_FOLDER_PATTERN.test(path) ? "TEST" : "SOURCE";
 }
 
 export function groupChangedFiles<File extends { path: string }>(
