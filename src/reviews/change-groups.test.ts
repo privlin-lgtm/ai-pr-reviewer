@@ -21,6 +21,10 @@ test("classifies common test file layouts as tests", () => {
     "pkg/server/handler_test.go",
     "spec/models/user_spec.rb",
     "src/test/java/com/acme/UserServiceTest.java",
+    "spec/spec_helper.rb",
+    "tests/helpers.ts",
+    "tests/fixtures/order.json",
+    "e2e/login.yaml",
   ]) {
     assert.equal(classifyChangedPath(path), "TEST", path);
   }
@@ -36,6 +40,10 @@ test("keeps docs, config, lockfiles and assets out of source", () => {
     "docs/assets/dashboard.png",
     ".gitignore",
     "LICENSE",
+    "docs/specs/design.md",
+    "docs/specs/flow.png",
+    "tests/README.md",
+    "spec/openapi.yaml",
   ]) {
     assert.equal(classifyChangedPath(path), "OTHER", path);
   }
@@ -71,6 +79,13 @@ test("notes when source changed without any test change", () => {
   assert.match(section, /\*\*Source \(1\):\*\* `src\/a\.ts`/);
   assert.match(section, /\*\*Tests \(0\):\*\* none/);
   assert.match(section, /\*\*Docs, config and other \(1\):\*\* `README\.md`/);
+  assert.match(section, /no test files were added or updated/);
+});
+
+test("still notes missing tests when only a test folder's docs changed", () => {
+  const section = buildChangeGroupsSection(modified("src/a.ts", "tests/README.md"));
+
+  assert.match(section, /\*\*Tests \(0\):\*\* none/);
   assert.match(section, /no test files were added or updated/);
 });
 

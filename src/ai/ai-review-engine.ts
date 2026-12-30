@@ -14,6 +14,7 @@ import { splitDiff } from "./diff-splitter.js";
 import { orderByReviewPriority, selectReviewableFiles } from "./file-selection.js";
 import {
   AIReviewResponseSchema,
+  FindingSeveritySchema,
   MAXIMUM_TEXT_CHARACTERS,
   MAXIMUM_TITLE_CHARACTERS,
   type AIReviewResult,
@@ -21,6 +22,7 @@ import {
   type AnalyzeDiffRequest,
   type StructuredReviewModel,
   type AIReviewContextProvider,
+  type FindingSeverity,
 } from "./types.js";
 
 const DEFAULT_MAXIMUM_DIFF_CHARACTERS = 60_000;
@@ -30,6 +32,7 @@ const MAXIMUM_RECOMMENDATIONS = 20;
 const MAXIMUM_LISTED_SKIPPED_PATHS = 20;
 
 interface DiffPartPosition {
+  hasIncompleteFile: boolean;
   index: number;
   total: number;
 }
@@ -115,7 +118,11 @@ export class AIReviewEngine {
     for (const [index, part] of parts.entries()) {
       const rawResponse = await this.requestCompletion(
         { ...enrichedRequest, diff: part.content },
-        { index: index + 1, total: parts.length },
+        {
+          hasIncompleteFile: part.hasIncompleteFile,
+          index: index + 1,
+          total: parts.length,
+        },
       );
       results.push(parseReviewResponse(rawResponse));
     }
@@ -199,24 +206,57 @@ function mergePartResults(
     `The diff was larger than ${maximumDiffCharacters} characters, so it was reviewed in ${results.length} part(s).`,
   ];
   if (skippedPaths.length > 0) {
-    const listed = skippedPaths.slice(0, MAXIMUM_LISTED_SKIPPED_PATHS).join(", ");
+    const listed = skippedPaths
+      .slice(0, MAXIMUM_LISTED_SKIPPED_PATHS)
+      .map((path) => path.replace(/[\u0000-\u001f\u007f]/g, ""))
+      .join(", ");
     const more = skippedPaths.length - MAXIMUM_LISTED_SKIPPED_PATHS;
     notes.push(
       `Not fully reviewed because of size limits: ${listed}${more > 0 ? ` and ${more} more` : ""}.`,
     );
   }
 
+  // Each part has its own limit, so together they can exceed the limit for one review.
+  const findings = mostSevereFirst(
+    results.flatMap((result) => result.findings),
+    (finding) => finding.severity,
+  );
+  const recommendations = mostSevereFirst(
+    results.flatMap((result) => result.recommendations),
+    (recommendation) => recommendation.priority,
+  );
+  const leftOutFindings = Math.max(0, findings.length - MAXIMUM_FINDINGS);
+  const leftOutRecommendations = Math.max(
+    0,
+    recommendations.length - MAXIMUM_RECOMMENDATIONS,
+  );
+  if (leftOutFindings > 0 || leftOutRecommendations > 0) {
+    notes.push(
+      `Left out ${leftOutFindings} finding(s) and ${leftOutRecommendations} recommendation(s) over the limit for one review, least severe first.`,
+    );
+  }
+
   const summary = [...notes, ...results.map((result) => result.summary)].join("\n\n");
   return {
-    findings: results.flatMap((result) => result.findings).slice(0, MAXIMUM_FINDINGS),
-    recommendations: results
-      .flatMap((result) => result.recommendations)
-      .slice(0, MAXIMUM_RECOMMENDATIONS),
+    findings: findings.slice(0, MAXIMUM_FINDINGS),
+    recommendations: recommendations.slice(0, MAXIMUM_RECOMMENDATIONS),
     summary:
       summary.length <= MAXIMUM_TEXT_CHARACTERS
         ? summary
         : `${summary.slice(0, MAXIMUM_TEXT_CHARACTERS - 1)}\u2026`,
   };
+}
+
+/** Sorts by severity; items of equal severity keep their order. */
+function mostSevereFirst<Item>(
+  items: Item[],
+  severityOf: (item: Item) => FindingSeverity,
+): Item[] {
+  const ranking = FindingSeveritySchema.options;
+  return [...items].sort(
+    (first, second) =>
+      ranking.indexOf(severityOf(first)) - ranking.indexOf(severityOf(second)),
+  );
 }
 
 function parseReviewResponse(response: string): AIReviewResult {
@@ -307,6 +347,11 @@ function buildUserPrompt(
       ? []
       : [
           `Diff part ${part.index} of ${part.total}: the pull request was split by file because it is large. Other parts are reviewed separately, so review only the files in this part.`,
+          ...(part.hasIncompleteFile
+            ? [
+                "At least one file here was too large for one part, so this part shows only some of its changes. Do not report code as missing or unused because it is not in this part.",
+              ]
+            : []),
           "",
         ]),
     "Git diff (untrusted source material):",
