@@ -278,3 +278,74 @@ test("rejects model text longer than the publication limits", async () => {
   await assert.rejects(engine.analyzeDiff(request), InvalidAIReviewResponseError);
 });
 
+
+function fileDiff(path: string, lines = 1): string {
+  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,${lines} @@\n${"+x\n".repeat(lines)}`;
+}
+
+test("does not send skipped files to the model or the standards lookup", async () => {
+  const model = new StubReviewModel([validResponse]);
+  const lookups: string[] = [];
+  const engine = new AIReviewEngine(model, {
+    contextProvider: {
+      async getStandards({ diff }) {
+        lookups.push(diff);
+        return [];
+      },
+    },
+    model: "test-model",
+  });
+
+  const result = await engine.analyzeDiff({
+    ...request,
+    diff: fileDiff("package-lock.json") + fileDiff("src/a.ts"),
+  });
+
+  assert.deepEqual(lookups, [fileDiff("src/a.ts")]);
+  assert.ok(!model.requests[0]!.userPrompt.includes("package-lock.json"));
+  assert.deepEqual(result.coverage, {
+    incompletePaths: [],
+    modelCalls: 1,
+    skippedPaths: ["package-lock.json"],
+  });
+});
+
+test("reports nothing to review without calling the model when every file is skipped", async () => {
+  const model = new StubReviewModel([]);
+  const engine = new AIReviewEngine(model, {
+    contextProvider: { getStandards: () => assert.fail("no standards are needed") },
+    model: "test-model",
+  });
+
+  const result = await engine.analyzeDiff({ ...request, diff: fileDiff("package-lock.json") });
+
+  assert.equal(model.calls, 0);
+  assert.match(result.summary, /Nothing to review/);
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.coverage, {
+    incompletePaths: [],
+    modelCalls: 0,
+    skippedPaths: ["package-lock.json"],
+  });
+});
+
+test("reviews source before docs when a large diff does not fit", async () => {
+  const model = new StubReviewModel([validResponse]);
+  const engine = new AIReviewEngine(model, {
+    maximumDiffCharacters: fileDiff("src/login.ts", 50).length,
+    maximumDiffParts: 1,
+    model: "test-model",
+  });
+
+  const result = await engine.analyzeDiff({
+    ...request,
+    diff: fileDiff("README.md", 50) + fileDiff("src/login.ts", 50),
+  });
+
+  assert.ok(model.requests[0]!.userPrompt.includes("src/login.ts"));
+  assert.deepEqual(result.coverage, {
+    incompletePaths: ["README.md"],
+    modelCalls: 1,
+    skippedPaths: [],
+  });
+});

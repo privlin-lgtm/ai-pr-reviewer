@@ -191,6 +191,7 @@ npm run build
 ## Scope and limitations
 
 - Model output is untrusted. The diff and standards are fenced with a random per-request boundary; the response is schema-validated with length limits and an 8,192-token output cap; before anything is queued for GitHub, HTML comments, images and embedded media are neutralised, `@` mentions are broken so they notify nobody, and each text is capped at 10,000 characters.
+- Lockfiles, minified and generated files, test snapshots and vendored code are skipped by name and listed in the review, so a harmful change hidden in one of them is not seen by the model. When a large diff does not fit, source files are reviewed before tests, docs and config.
 - Disabling a repository (`PATCH /api/repos/:repositoryId`) stops new reviews before any GitHub or model call. A later webhook does not re-enable it.
 - GitHub publication is at-least-once as described above; marker reconciliation lowers, but cannot eliminate, external duplicate risk.
 - OAuth membership synchronization depends on GitHub returning the user's accessible App installations. Existing installations/repositories are not fabricated when GitHub is unavailable.

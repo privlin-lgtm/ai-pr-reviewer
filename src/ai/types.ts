@@ -127,6 +127,16 @@ export type AIReviewResult = z.infer<typeof AIReviewResponseSchema> & {
   sourceProvenance?: RetrievedStandardSource[];
 };
 
+export interface ReviewCoverage {
+  /** Files that size limits kept from being reviewed in full. */
+  incompletePaths: string[];
+  modelCalls: number;
+  /** Lockfiles, generated files and the like, which are never sent to the model. */
+  skippedPaths: string[];
+}
+
+export type AnalyzedDiff = AIReviewResult & { coverage: ReviewCoverage };
+
 export interface AnalyzeDiffRequest {
   diff: string;
   pullRequest: {
